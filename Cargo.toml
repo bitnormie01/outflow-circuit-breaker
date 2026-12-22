@@ -1,0 +1,7 @@
+[workspace]
+members = ["contracts/guard", "contracts/demo-vault"]
+resolver = "3"
+
+[profile.release]
+overflow-checks = true
+lto = true
