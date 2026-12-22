@@ -7,7 +7,7 @@ mod state;
 mod types;
 mod window;
 
-pub use types::{AssetPolicy, GuardError, Pending, Withdrawal};
+pub use types::{AssetPolicy, GuardError, Pending, Returnable, Withdrawal};
 
 #[contract]
 pub struct OutflowGuard;
@@ -57,6 +57,7 @@ impl OutflowGuard {
         }
         let free = balance
             .checked_sub(asset.reserved)
+            .and_then(|free| free.checked_sub(asset.returnable))
             .ok_or(GuardError::Math)?;
         if amount > free {
             return Err(GuardError::InsufficientFreeBalance);
@@ -112,7 +113,7 @@ impl OutflowGuard {
         // The guard authorizes only its own direct SAC transfer. A SAC error aborts the
         // invocation and reverts the rolling charge, reservation, and ID allocation.
         if paid > 0 {
-            client.transfer(&guard, &MuxedAddress::from(&recipient), &paid);
+            client.transfer(&guard, MuxedAddress::from(&recipient), &paid);
             events::Paid {
                 token,
                 recipient,
@@ -138,7 +139,87 @@ impl OutflowGuard {
         state::pending(&env, id)
     }
 
-    /// Release an open reservation without transferring funds or restoring rolling capacity.
+    pub fn policies(env: Env) -> Vec<AssetPolicy> {
+        state::config(&env).policies
+    }
+
+    /// The ID the next queued entry will get. Every open entry has a smaller ID.
+    pub fn next_id(env: Env) -> Result<u64, GuardError> {
+        env.storage()
+            .instance()
+            .get(&state::StorageKey::NextId)
+            .ok_or(GuardError::Invariant)
+    }
+
+    /// How much of `token` could be paid out right now.
+    pub fn headroom(env: Env, token: Address) -> Result<i128, GuardError> {
+        let (policy, asset) = state::load_asset(&env, &token)?;
+        asset
+            .window
+            .headroom(env.ledger().timestamp(), policy.window_secs, policy.cap)
+            .map_err(map_window_error)
+    }
+
+    /// A cancelled amount the controller has not taken back yet.
+    pub fn returnable(env: Env, id: u64) -> Option<Returnable> {
+        env.storage()
+            .persistent()
+            .get(&state::StorageKey::Returnable(id))
+    }
+
+    /// Extend the storage lifetime of the contract, its asset records and the
+    /// listed queue entries. Anyone may call this and pay the rent.
+    pub fn keep_alive(env: Env, ids: Vec<u64>) {
+        state::bump_instance(&env);
+        for policy in state::config(&env).policies.iter() {
+            state::bump(&env, &state::StorageKey::Asset(policy.token));
+        }
+        let storage = env.storage().persistent();
+        for id in ids.iter() {
+            for key in [
+                state::StorageKey::Queue(id),
+                state::StorageKey::Returnable(id),
+            ] {
+                if storage.has(&key) {
+                    state::bump(&env, &key);
+                }
+            }
+        }
+    }
+
+    /// Send a cancelled amount back to the controller it came from.
+    pub fn reclaim(env: Env, id: u64) -> Result<i128, GuardError> {
+        let controller = state::config(&env).controller;
+        controller.require_auth();
+        let key = state::StorageKey::Returnable(id);
+        let record: Returnable = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .ok_or(GuardError::QueueNotFound)?;
+        let (_, mut asset) = state::load_asset(&env, &record.token)?;
+        asset.returnable = asset
+            .returnable
+            .checked_sub(record.amount)
+            .ok_or(GuardError::Invariant)?;
+        state::save_asset(&env, &record.token, &asset);
+        env.storage().persistent().remove(&key);
+        TokenClient::new(&env, &record.token).transfer(
+            &env.current_contract_address(),
+            MuxedAddress::from(&controller),
+            &record.amount,
+        );
+        events::Reclaimed {
+            id,
+            token: record.token,
+            amount: record.amount,
+        }
+        .publish(&env);
+        Ok(record.amount)
+    }
+
+    /// Cancel an open entry. No funds move and no rolling capacity is restored; the
+    /// amount stays in the guard until the controller takes it back with `reclaim`.
     pub fn cancel(env: Env, id: u64) -> Result<i128, GuardError> {
         state::config(&env).guardian.require_auth();
         let pending = state::pending(&env, id).ok_or(GuardError::QueueNotFound)?;
@@ -162,10 +243,23 @@ impl OutflowGuard {
             return Err(GuardError::Invariant);
         }
 
+        asset.returnable = asset
+            .returnable
+            .checked_add(pending.remaining)
+            .ok_or(GuardError::Math)?;
         state::save_asset(&env, &pending.token, &asset);
         env.storage()
             .persistent()
             .remove(&state::StorageKey::Queue(id));
+        let key = state::StorageKey::Returnable(id);
+        env.storage().persistent().set(
+            &key,
+            &Returnable {
+                token: pending.token.clone(),
+                amount: pending.remaining,
+            },
+        );
+        state::bump(&env, &key);
         events::Cancelled {
             id,
             token: pending.token,
@@ -204,7 +298,11 @@ impl OutflowGuard {
 
         let guard = env.current_contract_address();
         let client = TokenClient::new(&env, &pending.token);
-        if client.balance(&guard) < asset.reserved {
+        let owed = asset
+            .reserved
+            .checked_add(asset.returnable)
+            .ok_or(GuardError::Math)?;
+        if client.balance(&guard) < owed {
             return Err(GuardError::Invariant);
         }
         let headroom = asset
@@ -236,7 +334,7 @@ impl OutflowGuard {
         state::save_asset(&env, &pending.token, &asset);
 
         // As with requests, a failed SAC transfer rolls back the state and events.
-        client.transfer(&guard, &MuxedAddress::from(&pending.recipient), &paid);
+        client.transfer(&guard, MuxedAddress::from(&pending.recipient), &paid);
         events::Settled {
             id,
             token: pending.token,
@@ -273,6 +371,8 @@ mod request_tests;
 mod settle_tests;
 #[cfg(test)]
 mod test_support;
+#[cfg(test)]
+mod ttl_tests;
 
 #[cfg(test)]
 mod tests {

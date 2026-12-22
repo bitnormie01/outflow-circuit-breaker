@@ -37,8 +37,15 @@ struct Scan {
 
 impl Window {
     pub(crate) fn new(env: &Env) -> Window {
+        // Every slot exists from the start, so the record's size never changes. A
+        // payment that grew it between simulation and execution would exceed the
+        // simulated write budget and fail.
+        let mut buckets = Vec::new(env);
+        for _ in 0..MAX_BUCKETS {
+            buckets.push_back(Bucket { index: 0, paid: 0 });
+        }
         Self {
-            buckets: Vec::new(env),
+            buckets,
             last_paid_at: None,
         }
     }
@@ -92,7 +99,7 @@ impl Window {
     fn scan(&self, now: u64, window_secs: u64, cap: i128) -> Result<Scan, WindowError> {
         if cap <= 0
             || !(BUCKETS_PER_WINDOW..=MAX_WINDOW_SECS).contains(&window_secs)
-            || window_secs % BUCKETS_PER_WINDOW != 0
+            || !window_secs.is_multiple_of(BUCKETS_PER_WINDOW)
         {
             return Err(WindowError::BadConfig);
         }
@@ -121,6 +128,11 @@ impl Window {
                 .buckets
                 .try_get_unchecked(slot)
                 .map_err(|_| WindowError::Invariant)?;
+            // An unused slot: charges are always positive.
+            if bucket.paid == 0 {
+                scan.inactive.get_or_insert(slot);
+                continue;
+            }
             if bucket.paid < 0
                 || bucket.paid > cap
                 || last_index.is_none_or(|last| bucket.index > last)
@@ -188,7 +200,7 @@ mod tests {
         let mut window = Window::new(&env);
         assert_eq!(window.charge(1000, 120, 10, 4), Ok(()));
         assert_eq!(window.charge(1000, 120, 10, 5), Ok(()));
-        assert_eq!(window.buckets.len(), 1);
+        assert_eq!(window.buckets.iter().filter(|b| b.paid > 0).count(), 1);
         assert_eq!(window.headroom(1000, 120, 10), Ok(1));
         let before = window.clone();
         for amount in [0, -1, i128::MIN] {
@@ -262,6 +274,16 @@ mod tests {
     }
 
     #[test]
+    fn window_record_keeps_one_size_as_buckets_fill() {
+        let env = Env::default();
+        let mut window = Window::new(&env);
+        for bucket in 0..40 {
+            assert_eq!(window.charge(1000 + bucket * 10, 120, 100, 1), Ok(()));
+            assert_eq!(window.buckets.len(), 13);
+        }
+    }
+
+    #[test]
     fn window_validates_policy_time_and_maximum_cap() {
         let env = Env::default();
         let mut window = Window::new(&env);
@@ -313,6 +335,7 @@ mod tests {
         let env = Env::default();
         let check = |entries: &[(u64, i128)], last_paid_at, cap, error| {
             let mut window = Window::new(&env);
+            window.buckets = soroban_sdk::Vec::new(&env);
             for &(index, paid) in entries {
                 window.buckets.push_back(Bucket { index, paid });
             }

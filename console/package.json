@@ -1,0 +1,16 @@
+{
+  "name": "outflow-console",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node serve.mjs",
+    "watch": "node watch.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "17.5.0"
+  },
+  "engines": {
+    "node": ">=22.12"
+  }
+}

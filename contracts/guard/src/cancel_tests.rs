@@ -141,6 +141,7 @@ fn cancellation_rejects_inconsistent_reservation_state_without_changes() {
         let inconsistent = AssetState {
             reserved,
             pending_count,
+            returnable: 0,
             window: original.window.clone(),
         };
         f.env.as_contract(&f.guard, || {

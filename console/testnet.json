@@ -1,0 +1,55 @@
+{
+  "network": "testnet",
+  "recorded": "2026-12-22T22:10Z",
+  "vault": "CB6UNS5TDAWI2FYXQVWIMHXOF6M6P5LLQU6CQ3QJAFJEOTXMYY6GAQDI",
+  "guard": "CC4JEAPMFGT3WG3VLADQ6HAOQA5MUFBE5ZE7JGJJBLC5DPGNEH6DYGBX",
+  "token": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+  "guardian": "GBZOI5VXHCFZ2XGUDZJ54QAAAFHQEW4VDTGCCZKJ4A2WDUSUMA6RABB7",
+  "depositor": "GCDKYDE3WQTNCZP34RHSIXAYWC22EI2QBW4DCT6I6UTHD4EMPHQ6I5GJ",
+  "transactions": [
+    {
+      "step": "deploy vault",
+      "hash": "2fec46abb8de4e5535a4a891706f3e13a12502331607a91d42518c96a20b5929"
+    },
+    {
+      "step": "deploy guard",
+      "hash": "1bef94576f15605a90c5945778df9869d14459a1c334d55222859edadccd6c1e"
+    },
+    {
+      "step": "bind guard to vault",
+      "hash": "b24a153a31ea612ab0a3d507113656d84938ee2e56ccb8016974b8696dde7762"
+    },
+    {
+      "step": "deposit 100 XLM",
+      "hash": "0ac2d12d80d980767e25498422f8c54ebe478a01628a9a885efc477ee865781c"
+    },
+    {
+      "step": "withdraw 10 (paid)",
+      "hash": "ba358d8c7317ba57be6cae7c572b5c54085ed55d7901f71528e82cbca0b082bb"
+    },
+    {
+      "step": "withdraw 50 (queued #1)",
+      "hash": "3b23745aeb7ea7a891092716f608d5f98527619c8b0a7afb28e1a8394f50d335"
+    },
+    {
+      "step": "guardian vetoes #1",
+      "hash": "74fae9a02fa27340d9cc10dc52f3ab142442f4107cadd4eb46cc8e74ab979c4b"
+    },
+    {
+      "step": "withdraw 8 (queued #2)",
+      "hash": "05b853519650d14f5af9435589adedd514d9ef7d3488dbf12c038abc2fcd3c18"
+    },
+    {
+      "step": "anyone settles #2",
+      "hash": "7c54c198e2048a0666642eda5415cbcdf776f557f1fbac84c7e7056b7e599035"
+    },
+    {
+      "step": "withdraw 30 (part queued #3)",
+      "hash": "0359e41febecad45450ff3e3a3e182c65fc37a6b3b0d181ae4aa2427e6bc8209"
+    }
+  ],
+  "wasm": {
+    "guard": "1fbab67048b038df38abaae4f3bc0bcd46e20b493fe150f25ffed208576856e6",
+    "vault": "471bdbd1577fc2409750c9a3c0a399a23b9ad17e0f3d3523ba9ef8036916a436"
+  }
+}

@@ -15,6 +15,31 @@ pub(crate) enum StorageKey {
     Queue(u64),
     Config,
     NextId,
+    /// A cancelled reservation waiting for the controller to take it back.
+    Returnable(u64),
+}
+
+/// About five seconds per ledger on Stellar.
+const DAY_IN_LEDGERS: u32 = 17_280;
+/// Every record the guard touches is kept alive this long. The longest review
+/// delay is 7 days, so a queued entry stays live far beyond its `ready_at`.
+pub(crate) const TTL_EXTEND_TO: u32 = 120 * DAY_IN_LEDGERS;
+pub(crate) const TTL_THRESHOLD: u32 = 90 * DAY_IN_LEDGERS;
+
+/// Extend the contract instance and code.
+pub(crate) fn bump_instance(env: &Env) {
+    let max = env.storage().max_ttl();
+    env.storage()
+        .instance()
+        .extend_ttl(TTL_THRESHOLD.min(max), TTL_EXTEND_TO.min(max));
+}
+
+/// Extend one persistent record that exists.
+pub(crate) fn bump(env: &Env, key: &StorageKey) {
+    let max = env.storage().max_ttl();
+    env.storage()
+        .persistent()
+        .extend_ttl(key, TTL_THRESHOLD.min(max), TTL_EXTEND_TO.min(max));
 }
 
 #[contracttype]
@@ -30,6 +55,8 @@ pub(crate) struct Config {
 pub(crate) struct AssetState {
     pub(crate) reserved: i128,
     pub(crate) pending_count: u32,
+    /// Cancelled amounts still held for the controller.
+    pub(crate) returnable: i128,
     pub(crate) window: Window,
 }
 
@@ -59,11 +86,13 @@ pub(crate) fn initialize(
 
     let storage = env.storage();
     for policy in policies.iter() {
-        storage.persistent().set(
-            &StorageKey::Asset(policy.token),
+        save_asset(
+            env,
+            &policy.token,
             &AssetState {
                 reserved: 0,
                 pending_count: 0,
+                returnable: 0,
                 window: Window::new(env),
             },
         );
@@ -78,6 +107,7 @@ pub(crate) fn initialize(
         },
     );
     instance.set(&StorageKey::NextId, &1_u64);
+    bump_instance(env);
 }
 
 pub(crate) fn config(env: &Env) -> Config {
@@ -102,6 +132,7 @@ pub(crate) fn load_asset(
         .get(&StorageKey::Asset(token.clone()))
         .ok_or(GuardError::Invariant)?;
     if asset.pending_count > MAX_PENDING
+        || asset.returnable < 0
         || asset.reserved < i128::from(asset.pending_count)
         || (asset.pending_count == 0 && asset.reserved != 0)
     {
@@ -111,9 +142,10 @@ pub(crate) fn load_asset(
 }
 
 pub(crate) fn save_asset(env: &Env, token: &Address, asset: &AssetState) {
-    env.storage()
-        .persistent()
-        .set(&StorageKey::Asset(token.clone()), asset);
+    let key = StorageKey::Asset(token.clone());
+    env.storage().persistent().set(&key, asset);
+    bump(env, &key);
+    bump_instance(env);
 }
 
 pub(crate) fn next_pending_id(env: &Env) -> Result<(u64, u64), GuardError> {
@@ -140,7 +172,7 @@ pub(crate) fn pending(env: &Env, id: u64) -> Option<Pending> {
 }
 
 pub(crate) fn save_pending(env: &Env, pending: &Pending) {
-    env.storage()
-        .persistent()
-        .set(&StorageKey::Queue(pending.id), pending);
+    let key = StorageKey::Queue(pending.id);
+    env.storage().persistent().set(&key, pending);
+    bump(env, &key);
 }

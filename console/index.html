@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Outflow guardian console (Stellar Testnet)</title>
+<style>
+  :root { color-scheme: light dark; --line: #8884; --warn: #b45309; }
+  body { font: 15px/1.5 system-ui, sans-serif; max-width: 62rem; margin: 0 auto; padding: 1rem 1.25rem 4rem; }
+  h1 { font-size: 1.5rem; margin-bottom: .25rem; }
+  h2 { font-size: 1.15rem; margin-top: 2rem; border-bottom: 1px solid var(--line); }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { border-bottom: 1px solid var(--line); padding: .4rem .5rem; text-align: left; }
+  .scroll { overflow-x: auto; }
+  .badge { border: 1px solid var(--warn); color: var(--warn); border-radius: 4px; padding: 0 .4rem; font-weight: 600; }
+  .stats { display: flex; flex-wrap: wrap; gap: 1rem; }
+  .stat { border: 1px solid var(--line); border-radius: 8px; padding: .5rem .9rem; min-width: 10rem; }
+  .stat b { display: block; font-size: 1.35rem; }
+  button { font: inherit; padding: .3rem .8rem; cursor: pointer; margin: .15rem .25rem .15rem 0; }
+  button:disabled { cursor: default; }
+  input { font: inherit; width: min(34rem, 100%); }
+  code { overflow-wrap: anywhere; }
+  #log { font-size: .9rem; }
+</style>
+</head>
+<body>
+<h1>Outflow guardian console</h1>
+<p><span class="badge">STELLAR TESTNET ONLY</span> Withdrawals above the rolling limit wait here until the guardian vetoes them or the review delay ends.</p>
+
+<form id="open">
+  <label>Guard contract <input id="guard" spellcheck="false" autocomplete="off"></label>
+  <button>Watch</button>
+  <button type="button" id="recorded">Recorded deployment</button>
+</form>
+<p id="status" role="status">Loading.</p>
+
+<div class="stats" id="stats"></div>
+
+<h2>Queued withdrawals</h2>
+<p><button id="alerts">Turn on alerts</button> <span id="alertState">Alerts are off. While on, this tab beeps and notifies you when a new entry is queued.</span></p>
+<div class="scroll">
+<table>
+  <thead><tr><th>#</th><th>Amount (XLM)</th><th>Recipient</th><th>Review delay</th><th>Action</th></tr></thead>
+  <tbody id="queue"></tbody>
+</table>
+</div>
+
+<h2>Try it yourself, no wallet needed</h2>
+<p>This creates two <strong>Testnet demo keys</strong> in this browser (depositor and guardian), funds them with Friendbot, and deploys your own vault and guard from the same Wasm as the recorded deployment: cap 10 XLM per 60 s, review delay 60 s. The keys are kept in this browser's local storage and hold only worthless test XLM. Never use them for anything else.</p>
+<p>
+  <button id="create">1. Create my sandbox</button>
+  <button data-withdraw="10" disabled>2. Withdraw 10 XLM</button>
+  <button data-withdraw="50" disabled>3. Withdraw 50 XLM</button>
+  <button id="forget">Forget my keys</button>
+</p>
+<ol id="log" aria-live="polite"></ol>
+
+<h2>Recorded run on Testnet</h2>
+<p id="recordedNote"></p>
+<ul id="history"></ul>
+
+<script src="https://cdn.jsdelivr.net/npm/@stellar/stellar-sdk@17.5.0/dist/stellar-sdk.min.js"
+  integrity="sha384-aNdKfB2RHoGc/Ywyjf+Uuen9CehQ/YPSLNiD8kYm1EyaTmGwXOwKeou7PYdo1rqm" crossorigin="anonymous"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

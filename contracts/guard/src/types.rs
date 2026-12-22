@@ -26,6 +26,13 @@ pub struct Pending {
     pub ready_at: u64,
 }
 
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Returnable {
+    pub token: Address,
+    pub amount: i128,
+}
+
 #[contracterror]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u32)]

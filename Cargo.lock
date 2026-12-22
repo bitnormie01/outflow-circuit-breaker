@@ -528,14 +528,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4583a4551df46e2792f82ceeac45e850d2e2d5debba0b91f102385cda5b11f06"
 
 [[package]]
-name = "demo-vault"
-version = "0.1.0"
-dependencies = [
- "outflow-guard",
- "soroban-sdk",
-]
-
-[[package]]
 name = "der"
 version = "0.7.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -840,6 +832,15 @@ dependencies = [
  "ff",
  "rand_core",
  "subtle",
+]
+
+[[package]]
+name = "guarded-vault"
+version = "0.1.0"
+dependencies = [
+ "outflow-guard",
+ "soroban-sdk",
+ "stellar-tokens",
 ]
 
 [[package]]
@@ -1908,6 +1909,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
+name = "stellar-contract-utils"
+version = "0.8.0"
+source = "git+https://github.com/OpenZeppelin/stellar-contracts?rev=239b89c85c515e72a8c9f9c29d59a48381e583f3#239b89c85c515e72a8c9f9c29d59a48381e583f3"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
+name = "stellar-governance"
+version = "0.8.0"
+source = "git+https://github.com/OpenZeppelin/stellar-contracts?rev=239b89c85c515e72a8c9f9c29d59a48381e583f3#239b89c85c515e72a8c9f9c29d59a48381e583f3"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
 name = "stellar-strkey"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1917,6 +1934,16 @@ dependencies = [
  "data-encoding",
  "heapless",
  "zeroize",
+]
+
+[[package]]
+name = "stellar-tokens"
+version = "0.8.0"
+source = "git+https://github.com/OpenZeppelin/stellar-contracts?rev=239b89c85c515e72a8c9f9c29d59a48381e583f3#239b89c85c515e72a8c9f9c29d59a48381e583f3"
+dependencies = [
+ "soroban-sdk",
+ "stellar-contract-utils",
+ "stellar-governance",
 ]
 
 [[package]]

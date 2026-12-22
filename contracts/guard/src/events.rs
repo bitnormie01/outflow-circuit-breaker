@@ -31,3 +31,10 @@ pub struct Settled {
     pub paid: i128,
     pub remaining: i128,
 }
+
+#[contractevent(topics = ["reclaimed"])]
+pub struct Reclaimed {
+    pub id: u64,
+    pub token: Address,
+    pub amount: i128,
+}
