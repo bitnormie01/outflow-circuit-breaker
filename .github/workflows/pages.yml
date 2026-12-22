@@ -1,6 +1,9 @@
 name: Publish console
-# Run by hand after setting Settings > Pages > Source to "GitHub Actions".
-on: workflow_dispatch
+on:
+  push:
+    branches: [main]
+    paths: ['console/**', '.github/workflows/pages.yml']
+  workflow_dispatch:
 permissions:
   pages: write
   id-token: write
