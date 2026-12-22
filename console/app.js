@@ -12,6 +12,8 @@ let state;
 let seen;
 let alerts = false;
 let audio;
+let drawn;
+const busy = new Set();
 
 const sandbox = () => JSON.parse(localStorage.getItem(STORE) ?? 'null');
 const short = (a) => `${a.slice(0, 6)}…${a.slice(-4)}`;
@@ -33,6 +35,8 @@ function log(text, hash) {
 
 /** Run one signing action with its button disabled, and report the outcome. */
 async function act(button, label, work) {
+  const key = button.dataset.withdraw ?? label;
+  busy.add(key);
   button.disabled = true;
   try {
     const result = await work();
@@ -40,12 +44,14 @@ async function act(button, label, work) {
   } catch (error) {
     log(`${label} failed: ${error.message}`);
   }
-  button.disabled = false;
   await refresh();
+  busy.delete(key);
+  render();
 }
 
 function actionButton(label, title, work) {
   const button = el('button', label, { title });
+  button.disabled = busy.has(title);
   button.onclick = () => act(button, title, work);
   return button;
 }
@@ -89,8 +95,29 @@ function render() {
   );
 
   const guardian = guardianKey();
+  // Rebuild the table only when its contents change: replacing a button every
+  // second would drop keyboard focus and swallow clicks.
+  const signature = JSON.stringify(
+    [guard, Boolean(guardian), state.pending, state.cancelled, [...busy]],
+    (_, value) => (typeof value === 'bigint' ? String(value) : value),
+  );
+  if (signature !== drawn) {
+    drawn = signature;
+    drawQueue(guardian);
+  }
+  for (const cell of document.querySelectorAll('[data-ready]')) {
+    cell.textContent = countdown(cell.dataset.ready, now);
+  }
+  for (const button of document.querySelectorAll('[data-settle]')) {
+    button.disabled = busy.has(button.title) || Number(button.dataset.settle) > now;
+  }
+  document.querySelectorAll('[data-withdraw]').forEach((button) => {
+    button.disabled = busy.has(button.dataset.withdraw) || sandbox()?.guard !== guard;
+  });
+}
+
+function drawQueue(guardian) {
   const rows = state.pending.map((entry) => {
-    const ready = Number(entry.ready_at) <= now;
     const actions = el('td', '');
     if (guardian) {
       actions.append(
@@ -102,9 +129,11 @@ function render() {
     const settle = actionButton('Settle', `Settle #${entry.id}`, async () =>
       chain.call(await anyKey(), guard, 'settle', chain.u64(entry.id)),
     );
-    settle.disabled = !ready;
+    settle.dataset.settle = String(entry.ready_at);
     actions.append(settle);
-    return row([`${entry.id}`, formatAmount(entry.remaining), link('account', entry.recipient), countdown(entry.ready_at, now)], actions);
+    const delay = el('span', '');
+    delay.dataset.ready = String(entry.ready_at);
+    return row([`${entry.id}`, formatAmount(entry.remaining), link('account', entry.recipient), delay], actions);
   });
   for (const entry of state.cancelled) {
     const actions = el('td', '');
@@ -122,9 +151,6 @@ function render() {
     rows.push(line);
   }
   $('queue').replaceChildren(...rows);
-  document.querySelectorAll('[data-withdraw]').forEach((button) => {
-    if (!button.dataset.busy) button.disabled = sandbox()?.guard !== guard;
-  });
 }
 
 function row(cells, actions) {
@@ -179,6 +205,7 @@ async function watch(id) {
   $('guard').value = guard;
   $('stats').replaceChildren();
   $('queue').replaceChildren();
+  drawn = undefined;
   $('status').textContent = 'Loading.';
   history.replaceState(null, '', `?guard=${encodeURIComponent(guard)}`);
   await refresh();
@@ -238,12 +265,9 @@ document.querySelectorAll('[data-withdraw]').forEach((button) => {
     const key = sdk.Keypair.fromSecret(saved.depositor);
     const me = chain.addr(key.publicKey());
     const amount = BigInt(button.dataset.withdraw);
-    button.dataset.busy = '1';
     await act(button, `Withdraw ${amount} XLM`, () =>
       chain.call(key, saved.vault, 'withdraw', chain.i128(amount * STROOPS), me, me, me),
     );
-    delete button.dataset.busy;
-    render();
   };
 });
 $('alerts').onclick = async () => {
