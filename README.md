@@ -4,7 +4,9 @@ A rate limit for money leaving a Stellar vault. Withdrawals inside a rolling cap
 
 **Status:** unaudited hackathon code, Stellar **Testnet** only.
 
-<!-- video -->
+[![Watch the narrated demo (2:36): pay, queue, veto and settle on Stellar Testnet](media/demo-thumbnail.png)](media/demo.mp4)
+
+**[Watch the demo](media/demo.mp4)** (2:36, synthetic voice): stills from a real run in headless Chrome, with the waiting cut.
 
 ## The problem
 
