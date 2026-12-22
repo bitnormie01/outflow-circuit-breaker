@@ -1,0 +1,19 @@
+name: Publish console
+# Run by hand after setting Settings > Pages > Source to "GitHub Actions".
+on: workflow_dispatch
+permissions:
+  pages: write
+  id-token: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: console
+      - id: deploy
+        uses: actions/deploy-pages@v4

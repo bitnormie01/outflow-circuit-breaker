@@ -1,201 +1,125 @@
-<!-- readme-schema: R2-contract-protocol v1 + event-overlay -->
 # Outflow Circuit Breaker
 
-A Soroban contract that holds a vault's tokens and caps how fast they can leave. A withdrawal above the rolling limit is not lost and not sent: the excess waits in a queue that a separate guardian can cancel.
+A rate limit for money leaving a Stellar vault. Withdrawals inside a rolling cap are paid at once. Anything above it waits in a queue that a guardian can veto, and a veto gives the owner their vault shares back.
 
-**Status:** unaudited hackathon demo, deployed on Stellar **Testnet** only. No web UI; you verify it from a terminal or a block explorer.
+**Status:** unaudited hackathon code, Stellar **Testnet** only.
 
-[![Watch the narrated demo (2:29): pay, queue and cancel on Stellar Testnet](media/demo-thumbnail.png)](media/demo.mp4)
+<!-- video -->
 
-**[Watch the demo](media/demo.mp4)** (2:29, synthetic voice). Terminal scenes replay the real output of a run on 2026-12-22 with waiting removed; the explorer scenes are that run's transactions: [paid](https://stellar.expert/explorer/testnet/tx/7be83631e028e7de8ecee4a8fc4157e630a48ab4ca44cfb5eefc97ff219d08fa), [queued](https://stellar.expert/explorer/testnet/tx/27fa7594d4c3e7f394d68899dc036ffe4a37320bb2e52d4f6a5edb76aeaf73b1), [cancelled](https://stellar.expert/explorer/testnet/tx/beb40827fa7b815e583010b729d8fc524284f3aced50e7b5a93ba92340cbed20).
+## The problem
 
-## Demo
+A tokenized vault can pay out everything it holds in one transaction. If a bug in its share accounting or a stolen key is behind that transaction, there is no moment at which anyone can stop it.
 
-The guard holds 100 units with a cap of 10 per window:
+On 22 February 2026 a lending pool on Stellar's Blend protocol was drained through a manipulated oracle price (write-ups by [BlockSec](https://blocksec.com/blog/yieldblox-dao-incident-on-stellar-oracle-misconfiguration-enabled-a-10m-drain) and [Halborn](https://www.halborn.com/blog/post/explained-the-yieldblox-hack-february-2026)). That was a borrow from a lending pool, not a vault withdrawal, and this project has not been integrated with Blend: it is evidence that fast drains happen on Stellar, not that this code would have stopped that one. On Ethereum, a standard for halting outflows above a threshold has been proposed as [ERC-7265](https://ethereum-magicians.org/t/eip-7265-circuit-breaker-standard/14909).
 
-| Step | Paid now | Queued | Guard holds | Recipient has |
-| --- | --- | --- | --- | --- |
-| Operator withdraws 10 | 10 | 0 | 90 | 10 |
-| Operator withdraws 50 | 0 | 50 | 90 | 10 |
-| Guardian cancels the queued entry | 0 | 0 | 90 | 10 |
+**Who it is for:** teams shipping a [SEP-56](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0056.md) vault or a treasury on Soroban that has someone who can respond within a review delay. **Nobody has asked us for this.** We have no users, pilots or interviews.
 
-Three ways to check this, from cheapest to most complete:
+## What you get
 
-| Check | How | You need |
-| --- | --- | --- |
-| Already on Testnet | [Explorer links and read-only commands](#contract-addresses) | A browser |
-| Local test, no network | `cargo test --locked -p demo-vault --test money_shot -- --nocapture` | Rust |
-| Fresh deployment on Testnet | `bash scripts/testnet-demo.sh` | Rust, Stellar CLI, network |
-
-## What it does
-
-**Problem.** A vault that can pay out its whole balance in one transaction loses everything to one bad transaction: a bug, or a stolen operator key.
-
-**What the guard changes.** The vault keeps no funds. The guard holds them and enforces a rolling cap per token:
-
-- Within the cap, the payment goes out immediately.
-- Above the cap, the excess is reserved in a queue instead of reverting.
-- A guardian can cancel a queued entry. After the review delay, anyone can settle it to its original recipient, still subject to the cap.
-
-**Who it is for.** Teams building Soroban treasuries, payout services or vaults who can route every outflow through one custody contract and have someone able to react during the review delay.
-
-**What is and is not new.** Rolling-limit circuit breakers are a known idea on other chains; this is a Soroban take on the one in [ERC-7265](https://github.com/ethereum/EIPs/pull/7265), not an implementation of that proposal. Our research before building (December 2026) found no drop-in Soroban guard that queues the excess for a guardian; OpenZeppelin's Stellar spending-limit policy covers smart accounts and rejects instead. That search was not exhaustive.
-
-**What is real, mocked and unfinished:**
-
-| Part | State |
+| Piece | What it does |
 | --- | --- |
-| Guard contract: cap, queue, cancel, settle | Real. Tested locally and deployed on Testnet |
-| Demo vault | A minimal stand-in: one operator, no user shares or accounting |
-| Token | A synthetic Stellar Asset Contract (`OFLW`) with no value |
-| Settlement after the review delay | Covered by local tests; not exercised in the Testnet run |
-| Pause, key rotation, policy changes, upgrades, recovery of funds | Not built. All roles and limits are fixed at deployment |
-| Web UI, monitoring, alerts, exploit detection | Not built |
-| Integration with a live protocol | None |
-| Audit | None |
-
-## Quickstart
-
-Install [rustup](https://rustup.rs) (on Windows, also the MSVC build tools it asks for). [`rust-toolchain.toml`](rust-toolchain.toml) selects Rust 1.91.1 and the `wasm32v1-none` target; rustup fetches them on first use. Then, from the repository root:
-
-```sh
-cargo test --locked -p demo-vault --test money_shot -- --nocapture
-```
-
-No account, key or environment variable is needed. The first run downloads the locked dependencies. Success ends with `3 passed; 0 failed`, after lines such as:
+| [`contracts/guard`](contracts/guard/src) | Holds queued money, enforces a rolling cap per token, lets the guardian veto |
+| [`contracts/vault`](contracts/vault/src/lib.rs) | A SEP-56 vault built on [OpenZeppelin's `FungibleVault`](https://github.com/OpenZeppelin/stellar-contracts/tree/239b89c85c515e72a8c9f9c29d59a48381e583f3/packages/tokens/src/vault), with `withdraw` and `redeem` routed through the guard |
+| [`console/`](console) | Static web page: queue, countdowns, veto and settle, browser alerts, and a one-click Testnet sandbox |
+| [`console/watch.mjs`](console/watch.mjs) | Sends each newly queued withdrawal to a Slack, Discord or other webhook |
 
 ```text
-local receipt 1/3: request=10 paid=10; events=sac.transfer,guard.paid; guard=90 recipient_delta=+10
-local receipt 2/3: request=50 paid=0 queued=50 id=1 ready_at=1121; event=guard.queued
+owner ─withdraw/redeem─▶ vault ─assets─▶ guard ─┬─ within cap ─▶ receiver
+                        (burns shares)          └─ excess ─▶ queue
+                                    guardian veto ─▶ assets back to vault, shares back to owner
+                                    after the delay, anyone ─settle─▶ receiver (still within cap)
 ```
-
-## Built at Stellar Hacks: Full Orbit
-
-The contracts, tests, scripts and Testnet deployment were written during the submission period (December 2026). The code was written with AI coding assistants.
-
-
-## Contract addresses
-
-Network: **Stellar Testnet** (protocol 30, passphrase `Test SDF Network ; September 2015`).
-
-| What | Address |
-| --- | --- |
-| Guard | [`CBJPPV3QB5XQUOB7UZAZ7IRWMHIJMRDG5EM277CTEFQHGXJJ3CZVNRKN`](https://stellar.expert/explorer/testnet/contract/CBJPPV3QB5XQUOB7UZAZ7IRWMHIJMRDG5EM277CTEFQHGXJJ3CZVNRKN) |
-| Demo vault | [`CC6XK2THEISMO7MFH6VZU3QTPM53X4WWBWRBOQ2UG6IJWWEF7LEDSZF2`](https://stellar.expert/explorer/testnet/contract/CC6XK2THEISMO7MFH6VZU3QTPM53X4WWBWRBOQ2UG6IJWWEF7LEDSZF2) |
-| Token (`OFLW` asset contract) | [`CBHY4RZXTD4RNEDDVHG2AOY3IEEDRS22KIFRETZMLUASIYWAW2S6QMYA`](https://stellar.expert/explorer/testnet/contract/CBHY4RZXTD4RNEDDVHG2AOY3IEEDRS22KIFRETZMLUASIYWAW2S6QMYA) |
-| Recipient account | `GBO2UR7PUPK3IC5HOI7YLWB6KC5MZKNUUDHFBXIEGKUMKOLDBJK4C42W` |
-
-Policy: cap 10 base units, window 600 s, review delay 600 s.
-
-| Transaction (2026-12-19) | Hash |
-| --- | --- |
-| Deploy vault | [`ed3221f5…b34feb02e93`](https://stellar.expert/explorer/testnet/tx/ed3221f5fbb90d51ba3d796dbed8ef3016061101c91c8a5b705a1c34feb02e93) |
-| Deploy guard | [`54b3b3f1…4ede0f43b9`](https://stellar.expert/explorer/testnet/tx/54b3b3f15731ccbb169310c69cb54878ef10ba755f30c4bc21ae5b4ede0f43b9) |
-| Bind vault to guard | [`3384a4d5…2bc57c0a200`](https://stellar.expert/explorer/testnet/tx/3384a4d5eba532636250dc8cae213384736ecdcacaae6e74740d02bc57c0a200) |
-| **Withdraw 10: paid** | [`c5d0d5097c4e69063e08e446e4668fef2c4566c85c2288348f92a24b26301048`](https://stellar.expert/explorer/testnet/tx/c5d0d5097c4e69063e08e446e4668fef2c4566c85c2288348f92a24b26301048) |
-| **Withdraw 50: queued** | [`43e6738439a0b06ec8c06a91a65109ce24b2a267d0065a8cbd309b4cedf3edba`](https://stellar.expert/explorer/testnet/tx/43e6738439a0b06ec8c06a91a65109ce24b2a267d0065a8cbd309b4cedf3edba) |
-| **Guardian cancels** | [`89fe9374438b31536399d800ef54bd7ec95110bb1cdc69669138a9b6dffc5253`](https://stellar.expert/explorer/testnet/tx/89fe9374438b31536399d800ef54bd7ec95110bb1cdc69669138a9b6dffc5253) |
-
-### Check the current state yourself
-
-These are read-only simulations: nothing is signed, so any existing Testnet account works as the source (here, the public address that deployed the demo).
-
-```sh
-stellar contract invoke --network testnet --send=no --source-account GBCZN5GO2EWTYV33THNSP24SGNUJRP4XCIYDAMADRJU3WRMXNSCKEMXN --id CBHY4RZXTD4RNEDDVHG2AOY3IEEDRS22KIFRETZMLUASIYWAW2S6QMYA -- balance --id CBJPPV3QB5XQUOB7UZAZ7IRWMHIJMRDG5EM277CTEFQHGXJJ3CZVNRKN
-```
-
-Expected `"90"`. For the queue entry:
-
-```sh
-stellar contract invoke --network testnet --send=no --source-account GBCZN5GO2EWTYV33THNSP24SGNUJRP4XCIYDAMADRJU3WRMXNSCKEMXN --id CBJPPV3QB5XQUOB7UZAZ7IRWMHIJMRDG5EM277CTEFQHGXJJ3CZVNRKN -- pending --id 1
-```
-
-Expected `null`. To confirm the deployed code is this source, compare the hashes that `stellar contract build` prints (see [Build & test](#build--test)) with the ones below. They matched from a fresh copy on x86_64 Windows and Linux; macOS is untested.
-
-| Contract | Wasm SHA-256 |
-| --- | --- |
-| Guard | `6b3c8ad0a4294f6dbce79bf87a333ef35c2b51e2290b8183082f9f287c66ac07` |
-| Demo vault | `05e527e8545e69e519b8af8b27fb6c851f4846c7a0ac5d4a97446fde8957eecb` |
-
-Testnet is reset from time to time, which erases contracts and history. If these links are empty, run `bash scripts/testnet-demo.sh` for a new deployment.
-
-## How it works
-
-```text
-operator ──withdraw──▶ demo vault ──request──▶ guard (holds the tokens)
-                                                 ├─ within cap ──▶ recipient
-                                                 └─ excess ──▶ queue entry
-                                       guardian ──cancel──▶ entry removed
-                          anyone, after review delay ──settle──▶ recipient (within cap)
-```
-
-| Guard function | Who can call it |
-| --- | --- |
-| `request(token, recipient, amount)` | The controller set at deployment (here, the vault) |
-| `cancel(id)` | The guardian |
-| `settle(id)` | Anyone, once the entry's review delay has passed |
-| `pending(id)`, `controller()`, `guardian()` | Anyone (read-only) |
-
-The window is split into 12 time buckets plus the current one, so the cap holds in any rolling window; capacity can return up to one bucket later than with exact payment history. Each token has its own budget, with at most 8 tokens and 32 open queue entries per token. The contract publishes `paid`, `queued`, `cancelled` and `settled` events.
-
-To integrate, deploy your vault, deploy the guard with that vault as `controller`, move the protected funds to the guard, and call `request` for every payout. [`contracts/demo-vault/src/lib.rs`](contracts/demo-vault/src/lib.rs) is a complete example.
-
-## Security notes
-
-**Unaudited demonstration. Do not use it with real value.**
-
-- **Only funds held by the guard are covered.** Anything the vault or another contract holds is outside the limit.
-- **The cap slows a thief; it does not stop one.** A stolen operator key can still take up to the cap every window. There is no pause or key rotation, and the guardian can only cancel queued entries.
-- **The guardian must act in time.** After the review delay anyone can settle an entry nobody cancelled.
-- **The queue can be filled.** 32 open entries block further requests that would need queueing until some are cancelled or settled. Settlement is not FIFO and not automatic.
-- **Tokens must be trusted asset contracts.** The guard cannot check this. An issuer with clawback or freeze rights can override a reservation.
-- **Role separation is not proven on-chain.** Different addresses do not mean different people.
-- **Storage expires on Stellar.** Contracts and records need their time-to-live extended (`stellar contract extend`) or restoring if archived. Restoration has only been tested with local snapshots.
-
-## Build & test
-
-Building Wasm also needs [Stellar CLI](https://developers.stellar.org/docs/tools/cli/install-cli) 30.0.1 ([release binary](https://github.com/stellar/stellar-cli/releases/tag/v30.0.1), or `cargo install --locked stellar-cli@30.0.1`). The Soroban SDK is pinned to 30.0.0.
-
-```sh
-cargo test --workspace --locked
-(cd contracts/guard && stellar contract build)
-(cd contracts/demo-vault && stellar contract build)
-```
-
-32 tests: 29 in the guard (authorization, window boundaries, queue limits, failed transfers, snapshot restoration) and 3 end-to-end with the vault. No credentials needed.
-
-| Path | Contents |
-| --- | --- |
-| [`contracts/guard`](contracts/guard/src) | The guard and its tests |
-| [`contracts/demo-vault`](contracts/demo-vault) | Example integrator and the end-to-end test |
-| [`scripts/testnet-demo.sh`](scripts/testnet-demo.sh) | Deploy and run the scenario on Testnet |
-| [`docs/gates/testnet-evidence.md`](docs/gates/testnet-evidence.md) | Receipts from the recorded run |
-
-## Deploy
-
-```sh
-bash scripts/testnet-demo.sh
-```
-
-The script builds both contracts, creates four throwaway accounts funded by Friendbot, deploys a test asset, the vault and the guard, runs pay, queue and cancel, checks the balances and prints an explorer link for each transaction. It ends with `PASS` and takes a few minutes. It only targets Testnet, keeps its keys in a temporary directory and deletes them on exit. On Windows, run it in Git Bash.
 
 ## How to run
 
-The one command that starts the demo, with no network or keys:
+**The console, in a browser, no wallet and no build** (Node 22.12 or later only serves the files):
 
 ```sh
-cargo test --locked -p demo-vault --test money_shot -- --nocapture
+node console/serve.mjs      # then open http://localhost:8080
 ```
 
-The same scenario live on Testnet (needs Stellar CLI 30.0.1):
+It opens read-only on the recorded Testnet deployment. Press **Create my sandbox** to deploy your own vault and guard with throwaway keys generated in the page (takes under a minute), then withdraw 10 XLM (paid), withdraw 50 (queued), and veto it, or wait 60 seconds and settle it.
+
+**Tests** ([rustup](https://rustup.rs) picks up the pinned toolchain; the first run fetches OpenZeppelin from GitHub):
+
+```sh
+cargo test --locked
+(cd console && npm ci && npm test)
+```
+
+**The whole path on Testnet from your machine** (Git Bash on Windows; needs [Stellar CLI](https://developers.stellar.org/docs/tools/cli/install-cli) 30.0.1; about 4 minutes; uses its own throwaway keys):
 
 ```sh
 bash scripts/testnet-demo.sh
 ```
 
-There are no environment variables to set and no secrets to supply.
+**Alerts:**
 
-## License
+```sh
+cd console && npm ci
+WEBHOOK_URL=https://your-webhook node watch.mjs <guard-contract-id>
+```
 
-[MIT](LICENSE).
+No secrets or environment variables are required.
 
+## Check it on Testnet
+
+Vault [`CB6UNS5TDAWI2FYXQVWIMHXOF6M6P5LLQU6CQ3QJAFJEOTXMYY6GAQDI`](https://stellar.expert/explorer/testnet/contract/CB6UNS5TDAWI2FYXQVWIMHXOF6M6P5LLQU6CQ3QJAFJEOTXMYY6GAQDI) and guard [`CC4JEAPMFGT3WG3VLADQ6HAOQA5MUFBE5ZE7JGJJBLC5DPGNEH6DYGBX`](https://stellar.expert/explorer/testnet/contract/CC4JEAPMFGT3WG3VLADQ6HAOQA5MUFBE5ZE7JGJJBLC5DPGNEH6DYGBX), asset native XLM, cap 10 XLM per 60 s, review delay 60 s. Recorded 2026-12-22T22:10Z.
+
+| Step | Transaction |
+| --- | --- |
+| deploy vault | [`2fec46abb8de…`](https://stellar.expert/explorer/testnet/tx/2fec46abb8de4e5535a4a891706f3e13a12502331607a91d42518c96a20b5929) |
+| deploy guard | [`1bef94576f15…`](https://stellar.expert/explorer/testnet/tx/1bef94576f15605a90c5945778df9869d14459a1c334d55222859edadccd6c1e) |
+| bind guard to vault | [`b24a153a31ea…`](https://stellar.expert/explorer/testnet/tx/b24a153a31ea612ab0a3d507113656d84938ee2e56ccb8016974b8696dde7762) |
+| deposit 100 XLM | [`0ac2d12d80d9…`](https://stellar.expert/explorer/testnet/tx/0ac2d12d80d980767e25498422f8c54ebe478a01628a9a885efc477ee865781c) |
+| withdraw 10 (paid) | [`ba358d8c7317…`](https://stellar.expert/explorer/testnet/tx/ba358d8c7317ba57be6cae7c572b5c54085ed55d7901f71528e82cbca0b082bb) |
+| withdraw 50 (queued #1) | [`3b23745aeb7e…`](https://stellar.expert/explorer/testnet/tx/3b23745aeb7ea7a891092716f608d5f98527619c8b0a7afb28e1a8394f50d335) |
+| guardian vetoes #1 | [`74fae9a02fa2…`](https://stellar.expert/explorer/testnet/tx/74fae9a02fa27340d9cc10dc52f3ab142442f4107cadd4eb46cc8e74ab979c4b) |
+| withdraw 8 (queued #2) | [`05b853519650…`](https://stellar.expert/explorer/testnet/tx/05b853519650d14f5af9435589adedd514d9ef7d3488dbf12c038abc2fcd3c18) |
+| anyone settles #2 | [`7c54c198e204…`](https://stellar.expert/explorer/testnet/tx/7c54c198e2048a0666642eda5415cbcdf776f557f1fbac84c7e7056b7e599035) |
+| withdraw 30 (part queued #3) | [`0359e41febec…`](https://stellar.expert/explorer/testnet/tx/0359e41febecad45450ff3e3a3e182c65fc37a6b3b0d181ae4aa2427e6bc8209) |
+
+The last step leaves 28 XLM queued on purpose. Read it (nothing is signed; any funded Testnet account can be the source):
+
+```sh
+stellar contract invoke --network testnet --send=no --source-account GBCZN5GO2EWTYV33THNSP24SGNUJRP4XCIYDAMADRJU3WRMXNSCKEMXN --id CC4JEAPMFGT3WG3VLADQ6HAOQA5MUFBE5ZE7JGJJBLC5DPGNEH6DYGBX -- pending --id 3
+```
+
+Settling is open to anyone, so a visitor may have settled part of it since. The transactions above do not change.
+
+The deployed Wasm is what this source builds with `stellar contract build` (SHA-256 guard `1fbab67048b038df38abaae4f3bc0bcd46e20b493fe150f25ffed208576856e6`, vault `471bdbd1577fc2409750c9a3c0a399a23b9ad17e0f3d3523ba9ef8036916a436`; checked on x86_64 Windows).
+
+## Integrating your own vault
+
+The change from a plain OpenZeppelin vault is one function, [`pay_through_guard`](contracts/vault/src/lib.rs): the usual `Vault::withdraw_internal` burns the shares and sends the assets to the **guard** instead of the receiver, then the vault calls `guard.request(asset, receiver, assets)` and remembers the owner of any queued entry. Add `veto` and `restore` to give shares back. Deploy the vault, deploy the guard with the vault as `controller`, then call `bind_guard` once.
+
+A contract that is not a vault can use the guard alone: transfer the amount to the guard and call `request` in the same transaction, and call `reclaim(id)` to take back a vetoed amount.
+
+## Storage lifetime
+
+Soroban storage expires unless extended. Every write extends the guard's and vault's instance (and code), asset records, queue entries and claims to 120 days once less than 90 remain, far beyond the longest review delay (7 days). `keep_alive(ids)` lets anyone extend them without a withdrawal, which matters for a quiet vault. A persistent entry that is archived anyway is not deleted: the network's restoration brings it back ([state archival](https://developers.stellar.org/docs/learn/fundamentals/contract-development/storage/state-archival)); that path is not exercised by these tests.
+
+## Limits you should know
+
+- **The cap slows a thief; it does not stop one.** Up to the cap still leaves every window.
+- **A veto returns the shares to their owner.** If the owner's key is stolen, or a bug created the shares, the attacker can ask again. There is no freeze, pause, key rotation or upgrade.
+- **The guardian must act within the review delay.** After it, anyone can settle.
+- **Not a drop-in for callers that expect full payment.** `withdraw` burns all the shares and returns as SEP-56 does, but the receiver may get only part now. A contract calling this vault must handle that. `max_withdraw` includes amounts that would queue.
+- **The cap is shared by all depositors** and is a fixed amount set at deployment, not a percentage of the balance.
+- **The queue holds 32 open entries per token.** A depositor can fill it with small over-cap requests and block others' over-cap withdrawals until entries are vetoed or settled.
+- **Only withdrawals through `withdraw` and `redeem` are covered**, and only tokens you trust: an issuer with clawback can override a reservation.
+- **Concurrent transactions** can make a withdrawal fail if the queue changed after it was simulated; retry it.
+- The console's sandbox keys sit in browser local storage. The console has no wallet-extension signing; a real guardian would sign `veto` with the Stellar CLI or add a wallet.
+- OpenZeppelin is pinned to an unreleased commit on its main branch, because its releases still target soroban-sdk 28. **Neither it at that commit nor this code has been audited.**
+
+## Similar work
+
+[Sluice](https://github.com/n0rv-TvT/sluice), another entry in this hackathon (published 18 December 2026), is also a Soroban outflow breaker with escrow and a guardian, and it has things this project does not: a limit that scales with the protocol's balance, a trip-and-cooldown state, an admin who can freeze and refund claims, a budgeted smart account, and a replay of the Blend drain. Its README describes its dashboard as read-only with no alerting (checked 23 December 2026; we did not run it).
+
+What differs here: the guard is wired into a standard OpenZeppelin SEP-56 vault so a veto restores the owner's shares; the console can veto and settle, and alerts; and there is no admin who can raise limits or move queued money, which is safer against a compromised team key and less flexible.
+
+OpenZeppelin's smart-account spending limit on Stellar rejects a payment over the limit and does not queue it; it protects an account, not a vault.
+
+## Built at Stellar Hacks: Full Orbit
+
+Written during the submission period (December 2026) with AI coding assistants. [MIT](LICENSE).
