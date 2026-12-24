@@ -1,0 +1,84 @@
+{
+  "title": "Outflow Circuit Breaker",
+  "baseUrl": "https://bitnormie01.github.io/outflow-circuit-breaker/",
+  "viewport": {
+    "width": 1360,
+    "height": 765
+  },
+  "layout": "framed",
+  "targetSeconds": 90,
+  "disclosures": [
+    "Public Stellar Testnet examples and prior results",
+    "synthetic voice Kokoro af_heart",
+    "no sped-up footage"
+  ],
+  "scenes": [
+    {
+      "id": "s0",
+      "title": "Outflow Circuit Breaker",
+      "minSeconds": 6.8,
+      "retakes": 3,
+      "sentences": [
+        "If a vault starts draining, how much time does the guardian have to react?"
+      ]
+    },
+    {
+      "id": "s1",
+      "title": "Watch the queue",
+      "minSeconds": 19.4,
+      "retakes": 3,
+      "sentences": [
+        "This console watches withdrawals from a Stellar Testnet vault.",
+        "Small requests can go through immediately while there is room under the rolling limit.",
+        "Larger requests may need to wait.",
+        "The delay gives a guardian time to investigate before money leaves."
+      ]
+    },
+    {
+      "id": "s2",
+      "title": "Paid, queued, vetoed",
+      "minSeconds": 23.3,
+      "retakes": 3,
+      "sentences": [
+        "Follow the receipts from a previous run.",
+        "The vault paid a withdrawal of ten lumens immediately.",
+        "The next request for fifty went into the queue as entry one.",
+        "The guardian vetoed it during review.",
+        "The assets returned to the vault and the owner got the corresponding shares back."
+      ]
+    },
+    {
+      "id": "s3",
+      "title": "When review expires",
+      "minSeconds": 19.9,
+      "retakes": 3,
+      "sentences": [
+        "A second request took a different route.",
+        "Eight lumens entered the queue and the review period passed without a veto.",
+        "Anyone could then call the settlement function.",
+        "The guard still checked the rolling limit before releasing the funds to the receiver."
+      ]
+    },
+    {
+      "id": "s4",
+      "title": "Who is watching?",
+      "minSeconds": 13.6,
+      "retakes": 3,
+      "sentences": [
+        "The review window only helps if someone is watching.",
+        "Browser alerts depend on an open tab.",
+        "The repository also includes a separate watcher for teams that use webhooks."
+      ]
+    },
+    {
+      "id": "s5",
+      "title": "Try it yourself",
+      "minSeconds": 4.9,
+      "retakes": 3,
+      "sentences": [
+        "Scan for the guardian console, example transactions and contract tests."
+      ]
+    }
+  ],
+  "generatedFrom": "docs/demo/2026-12-24-demo-script.md@sha256:aea13287837e4be7b2d8196b16b439d41b5a7873d62326964f66385bedfe7b76"
+}
